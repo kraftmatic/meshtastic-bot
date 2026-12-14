@@ -1,0 +1,51 @@
+# Example configuration for sendToMesh and meshChat.
+# Copy to ~/.config/sendtomesh/config.toml and edit.
+
+# Radio connection (CLI flags and MESHTASTIC_* env vars override these).
+host = "192.168.1.50"
+port = 4403
+channel = 0
+
+# sendToMesh timeouts (seconds).
+# ack_timeout = 20.0
+# connect_timeout = 10.0
+
+# meshChat history.
+[chat]
+# file = "~/.local/state/meshchat/history.log"
+lines = 200          # lines replayed on startup
+
+# Bot automation (toggle at runtime with /bot on|off or Ctrl+B).
+[bot]
+enabled = false
+tag = "[bot]"
+interval_seconds = 1800        # quiet-channel check-in cadence
+jitter_seconds = 300
+reply_chance = 0.25            # chance of ambient reply to undirected chatter
+cooldown_seconds = 60          # per-sender reply cooldown
+directed_cooldown_seconds = 20 # cooldown when addressed by name
+global_gap_seconds = 10        # minimum gap between any two bot sends
+ai_idle_seconds = 300          # AI mode auto-disables after this idle time
+address_names = ["bot", "meshbot"]
+
+[[bot.triggers]]
+match = "ping"
+reply = "pong"
+
+[[bot.triggers]]
+match = "test"
+reply = ["loud and clear", "reading you fine"]
+
+# LLM replies via Groq or any OpenAI-compatible endpoint.
+# api_key may be omitted if GROQ_API_KEY is set in the environment.
+# [bot.llm]
+# provider = "groq"
+# enabled = true
+# api_key = "gsk_..."
+# base_url = "https://api.groq.com/openai/v1"
+# model = "qwen/qwen3.8-27b"
+# timeout = 10.0
+# max_chars = 200
+# max_tokens = 512
+# reasoning_effort = "low"
+# system_prompt = "You are a terse bot on a Meshtastic LoRa mesh radio channel. ..."

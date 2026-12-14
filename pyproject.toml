@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sendtomesh"
+version = "0.1.0"
+description = "Send text messages to a Meshtastic mesh over TCP"
+requires-python = ">=3.11"
+dependencies = [
+    "meshtastic>=2.5",
+    "textual>=1.0",
+    "openai>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+sendToMesh = "sendtomesh.cli:main"
+meshChat = "meshchat.cli:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.setuptools.packages.find]
+where = ["src"]
