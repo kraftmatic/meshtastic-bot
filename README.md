@@ -1,15 +1,10 @@
 # meshtastic-bot
 
-Python tools for talking to a [Meshtastic](https://meshtastic.org) mesh over a
-radio's TCP interface. Three entry points ship in one package:
-
-- **`sendToMesh`** — fire-and-forget CLI that sends one text message to a
-  channel and optionally waits for a delivery ack.
-- **`meshChat`** — IRC-style terminal chat (Textual TUI) over a Meshtastic
-  channel, with a node sidebar, persistent history, direct messages, and an
-  optional automation/AI bot.
-- **`meshAdmin`** — remote node administration over the mesh (read config,
-  set owner/position, reboot) through the connected radio's admin identity.
+**meshChat** — an IRC-style terminal chat client for
+[Meshtastic](https://meshtastic.org) mesh networks. It talks to a radio
+over its TCP interface and gives you channel chat, direct messages in
+tabs, a live node sidebar, threaded replies, persistent history, and a
+slash-command chatbot that can answer for you on the mesh.
 
 Requires Python 3.11+ and a Meshtastic device reachable over the network
 (WiFi-enabled firmware exposes a TCP API on port 4403 by default).
@@ -22,143 +17,93 @@ pip install .
 pip install -e ".[dev]"
 ```
 
-## sendToMesh
-
-Send a single message to a channel:
-
-```bash
-sendToMesh --host 192.168.1.50 -m "hello mesh"
-```
-
-Options:
-
-| Flag | Description |
-|---|---|
-| `-m, --message` | Message text (required) |
-| `--host` | Radio hostname or IP |
-| `--port` | Radio TCP port (default 4403) |
-| `-c, --channel` | Channel index (default 0 = primary, normally LongFast) |
-| `-d, --dest` | Destination node (not supported yet) |
-| `--no-ack` | Don't request or wait for a delivery ack |
-| `--ack-timeout` | Seconds to wait for an ack (default 20) |
-| `--connect-timeout` | Seconds to wait for TCP connect (default 10) |
-
-Exit codes: `0` sent/acked, `1` send failure/nak/ack timeout, `2` usage error.
-
 ## meshChat
 
 ```bash
-meshChat --host 192.168.1.50          # live radio
-meshChat --mock                        # simulated mesh, no radio needed
-meshChat --mock --no-bot               # without the bot (it's on by default)
+meshChat --host 192.168.1.50   # connect to your radio
+meshChat --mock                # simulated mesh — try it with no radio
+meshChat --no-bot              # run without the bot (it's on by default)
 ```
 
-The UI shows channel traffic on the left, the known-node list (sorted by last
-heard) on the right, and a compose box at the bottom. Each node entry shows how
-it was heard: `·direct` for 0-hop neighbors, `·Nh` for N-hop relayed nodes, or
-`·mqtt` for nodes learned over MQTT.
+Flags: `--host`, `--port` (default 4403), `-c/--channel` (default 0 =
+primary), `--mock`, `--no-bot`.
 
-In-app commands:
+### The UI
 
-- `/msg <node> <text>` — direct message; `<node>` can be a node id, long name,
-  or short name
-- `/reply <n|user> <text>` — reply to a specific message (uses the mesh's
-  replyId, so other clients show it threaded too). `<n>` counts back from
-  the most recent message (`1` = latest); `<user>` picks that node's most
-  recent message
-- `/bot [on|off]` — toggle or query bot automation
-- `/help` — open a DM-style window listing all bot and app commands
-  (`Esc` or `q` to close)
-- `/quit` — exit
-
-**Right-click a message** to arm a reply to it — the line highlights, the
-status bar shows the reply target, and the next message you send is
-threaded to it. `Esc` cancels; right-click the same message again toggles
-it off.
-
-**Direct messages live in tabs.** The main channel sits in the
-`#channel` tab; each DM conversation gets its own tab. **Right-click a
-node in the sidebar** to open (or switch to) that node's DM tab — while
-it's active, everything you send goes directly to that node, the
-placeholder shows `dm → Name`, and the node stays highlighted. Click a
-tab or use `Esc` to return to the channel; `Ctrl+T` closes the current
-DM tab; right-clicking the same node toggles back to the channel.
-Incoming DMs open their tab automatically (without stealing focus) and
-tabs with unseen messages show a `•` badge. `/msg` one-shots still work
-and land in the right tab. Incoming DMs render as `Name→you`.
-
-Incoming replies are rendered with a dim `↳ sender: snippet` context line
-above the message.
-
-Keybindings: `Ctrl+Q` quit, `Ctrl+B` toggle bot, `Ctrl+G` toggle AI
-replies, `Ctrl+T` close DM tab.
-
-Chat history is appended to `~/.local/state/meshchat/history.log` (honors
-`XDG_STATE_HOME`) and the last N lines are replayed on startup.
-
-## meshAdmin
-
-Remotely administer a node through the TCP-connected radio:
-
-```bash
-meshAdmin whoami                     # this radio's node id + public key
-meshAdmin info !a1b2c3d4             # target's security config + channels
-meshAdmin owner !a1b2c3d4 --long "Base Station" --short BASE
-meshAdmin position !a1b2c3d4 --lat 17.7 --lon -64.8 --alt 30
-meshAdmin reboot !a1b2c3d4 --secs 30
+```
+┌ tabs: #longfast · BaseStation · Rover ─────────────────┐
+│ 12:34 <BaseStation> anyone copy?                      │ ┌ nodes ──────────┐
+│ 12:35 <you> loud and clear                            │ │ BaseStation     │
+│       ↳ BaseStation: anyone copy?                     │ │ Hilltop Relay ·1h│
+│ 12:36 <you> west ridge, 3 bars                        │ │ PocketNode ·2h  │
+│                                                       │ │ Rover ·mqtt     │
+└───────────────────────────────────────────────────────┘ └─────────────────┘
+  message #longfast                                receiving...
 ```
 
-No key material is stored or handled — the connected radio *is* the admin
-identity, and its private key never leaves the device. The target node
-authorizes requests via its `security.admin_key` list of up to 3 public keys.
-`meshAdmin whoami` prints this radio's public key so you can add it to a node's
-whitelist (and compares it to `admin.pubkey` in config.toml when configured).
-If `info` gets no response, the node is either unreachable or this radio isn't
-whitelisted.
+- **Tabs** — the channel lives in `#longfast`; each DM conversation gets
+  its own tab. Tabs with unseen messages show a `•` badge.
+- **Sidebar** — known nodes sorted by last heard, each tagged with how
+  it was heard: `·direct` (0 hops), `·Nh` (N-hop relay), or `·mqtt`.
+- **Compose** — text goes to the active tab: channel, or the DM peer
+  when a DM tab is selected.
 
-```toml
-[admin]
-pubkey = "..."      # expected admin public key (non-secret; whoami verifies it)
-timeout = 60        # seconds to wait for mesh responses
-```
+### Mouse interactions
 
-## Configuration
+- **Right-click a message** → arms a reply. The line highlights, the
+  status bar shows the target, and your next message is sent as a
+  threaded reply (real mesh `replyId` — other clients see the thread
+  too). `Esc` cancels; right-clicking it again toggles off.
+- **Right-click a sidebar node** → opens (or switches to) that node's
+  DM tab. While it's active everything you send goes to that node, the
+  placeholder reads `dm → Name`, and the node stays highlighted. `Esc`
+  returns to the channel; right-clicking the same node toggles back.
 
-Both tools read `~/.config/sendtomesh/config.toml` (see
-[`config.example.toml`](config.example.toml)). Settings resolve in this order,
-first wins:
+If your terminal doesn't pass right-click through, `/reply` and `/msg`
+cover the same ground by keyboard.
 
-1. CLI flag
-2. Environment variable (`MESHTASTIC_HOST`, `MESHTASTIC_PORT`, `MESHTASTIC_CHANNEL`)
-3. Config file value
+### Direct messages
 
-```toml
-host = "192.168.1.50"
-port = 4403
-channel = 0
+DMs get their own tab — open one by right-clicking a node or with
+`/msg <node> <text>`. Incoming DMs open their tab automatically without
+stealing focus and render as `Name→you`. `Esc` returns to the channel
+tab (history is kept), `Ctrl+T` closes the DM tab.
 
-[chat]
-file = "~/.local/state/meshchat/history.log"
-lines = 200          # lines replayed on startup
-```
+### In-app commands
 
-### Bot
+| Command | Action |
+|---|---|
+| `/msg <node> <text>` | send a DM; `<node>` is an id, long name, or short name |
+| `/reply <n\|user> <text>` | threaded reply — `n` counts back from the latest message, or `user` replies to their most recent |
+| `/bot [on\|off]` | toggle or query the bot |
+| `/help` | open a modal listing all bot and app commands (`Esc`/`q` closes) |
+| `/quit` | exit |
 
-`meshChat`'s bot is a slash-command chatbot: it never posts on its own — it
-only answers `/command` messages from channel users, like a regular chatbot.
-It's on by default — disable it with `--no-bot` or `enabled = false` in
-config, and toggle at runtime with `/bot on|off`.
+Keybindings: `Ctrl+Q` quit · `Ctrl+B` toggle bot · `Ctrl+G` toggle AI ·
+`Ctrl+T` close DM tab · `Esc` cancel reply / leave DM tab.
 
-Built-in commands:
+### History
+
+Every message (yours, channel, DMs, bot replies, system notes) is
+appended to `~/.local/state/meshchat/history.log` (honors
+`XDG_STATE_HOME`), and the last N lines are replayed on startup —
+configure under `[chat]` in the config file.
+
+## The bot
+
+meshChat's bot is a slash-command chatbot: it never posts on its own, it
+only answers `/command` messages — from channel users, from DMs, and
+from you. It's enabled by default; `--no-bot` or `enabled = false`
+opts out, and `/bot on|off` toggles at runtime.
 
 | Command | Reply |
 |---|---|
-| `/ping`, `/test` | canned replies |
+| `/ping`, `/test` | canned connectivity checks |
 | `/time` | the bot's local time |
 | `/uptime` | how long the bot has been running |
-| `/who`, `/nodes` | node count and the most recently heard names |
+| `/who`, `/nodes` | node count and most recently heard names |
 | `/lastseen` | the last 10 message senders and when they spoke |
-| `/lastseen <user>` | how long since that user last sent a message |
+| `/lastseen <user>` | how long since that user last messaged |
 | `/hug <user>` | sends a virtual hug; per-user counts are kept |
 | `/hugs` | hug leaderboard |
 | `/roll [NdM]` | dice roll (`/roll 2d6`, `/roll d20`; default d6) |
@@ -167,50 +112,77 @@ Built-in commands:
 | `/fact` | LLM-generated "on this day" fact or joke (needs `[bot.llm]`) |
 | `/help` | command list, sent to the asker by DM |
 
-Replies are sent as threaded replies (mesh `replyId`) to the command
-message that invoked them.
+- Answers are sent as threaded replies to the invoking command; commands
+  that arrive by DM get answered by DM.
+- `<user>` args resolve a node id, long name, or short name
+  case-insensitively.
+- Seen times, resolved names, and hug counts persist across restarts in
+  `bot_state.json` next to the history log — so `/lastseen` and `/hugs`
+  survive restarts.
+- Typing a bot command in meshChat sends it like a normal message —
+  broadcast on the channel tab (your own bot answers you there too), or
+  to the peer on a DM tab for their bot to answer.
 
-`<user>` args resolve a node id, long name, or short name
-(case-insensitive). Seen times, names, and hug counts persist across
-restarts in `bot_state.json` next to the history log.
+### Custom commands
 
-Typing a bot command in meshChat sends it to the channel like a normal
-message; the bot answers it on-mesh for the operator too.
+`[[bot.triggers]]` entries add your own commands and can override
+built-ins; `reply` may be a string or a list (random pick). `match =
+"weather"` answers `/weather`.
+
+### AI replies
+
+`/ask` and `/fact` go through Groq or any OpenAI-compatible endpoint.
+Once `[bot.llm]` is configured, AI replies are enabled by default
+(`Ctrl+G` toggles). The API key comes from `api_key` or the
+`GROQ_API_KEY` environment variable. If the LLM call fails, the bot
+sends a canned fallback line.
+
+## Configuration
+
+Everything reads `~/.config/sendtomesh/config.toml` (see
+[`config.example.toml`](config.example.toml)). Settings resolve in this
+order, first wins: CLI flag → environment variable
+(`MESHTASTIC_HOST`, `MESHTASTIC_PORT`, `MESHTASTIC_CHANNEL`) → config
+file.
 
 ```toml
+host = "192.168.1.50"
+port = 4403
+channel = 0
+
+[chat]
+file = "~/.local/state/meshchat/history.log"
+lines = 200                   # lines replayed on startup
+
 [bot]
-enabled = true                 # default; set false or pass --no-bot to opt out
+enabled = true                # default; false or --no-bot opts out
 tag = "[bot]"
-cooldown_seconds = 5           # per-sender command cooldown
-global_gap_seconds = 2         # minimum gap between any two bot sends
+cooldown_seconds = 5          # per-sender command cooldown
+global_gap_seconds = 2        # minimum gap between any two bot sends
 
 [[bot.triggers]]
 match = "weather"
 reply = ["sunny", "cloudy with a chance of packets"]
-```
 
-Custom `[[bot.triggers]]` entries are invoked the same way — `match = "foo"`
-responds to `/foo` and may override a built-in — and `reply` may be a
-string, a list of strings (random pick), or a callable `Reply` in code.
-
-### LLM replies
-
-`/ask <question>` generates a reply through Groq or any OpenAI-compatible
-API. The API key comes from `api_key` below or the `GROQ_API_KEY`
-environment variable. AI replies are enabled by default once `[bot.llm]`
-is configured.
-
-```toml
 [bot.llm]
 provider = "groq"
-# api_key = "gsk_..."          # or set GROQ_API_KEY
+api_key = "gsk_..."           # or set GROQ_API_KEY
 # base_url = "https://api.groq.com/openai/v1"
 # model = "qwen/qwen3.8-27b"
-enabled = true
+# max_chars = 200             # replies are truncated to fit the mesh
 ```
 
-Toggle AI replies at runtime with `Ctrl+G`. If the LLM call fails, the bot
-sends a canned fallback line.
+## Other tools
+
+The package also ships two small companion CLIs:
+
+- **`sendToMesh`** — a fire-and-forget sender, mainly a test/debug tool:
+  `sendToMesh --host 192.168.1.50 -m "hello mesh"` sends one message and
+  optionally waits for a delivery ack (`--no-ack` to skip, exit code
+  reports the outcome).
+- **`meshAdmin`** — remote node administration over the mesh (`whoami`,
+  `info`, `owner`, `position`, `reboot`) through the connected radio's
+  admin identity.
 
 ## Development
 
@@ -222,19 +194,19 @@ pytest
 Layout:
 
 ```
-src/sendtomesh/    sendToMesh CLI, TCP radio wrapper, config resolution
-src/meshadmin/     meshAdmin CLI, remote node administration
 src/meshchat/      meshChat TUI
-    app.py           Textual app, commands, message rendering
+    app.py           Textual app, tabs, commands, message rendering
+    bot.py           BotEngine: slash-command dispatch, seen/hug tracking
     backend.py       Backend protocol (start/send/stop)
     real_backend.py  Persistent TCPInterface with reconnect supervisor
     mock_backend.py  Scripted fake mesh for development and tests
-    bot.py           BotEngine: slash-command dispatch, seen/hug tracking
     llm.py           OpenAI-compatible chat client
     history.py       Append-only persistent chat log
     events.py        Backend → UI event dataclasses
+src/sendtomesh/    sendToMesh CLI, TCP radio wrapper, config resolution
+src/meshadmin/     meshAdmin CLI, remote node administration
 tests/             pytest suite (runs against MockBackend; no radio needed)
 ```
 
-`RealBackend` is deliberately exercised only by tests with a fake interface —
-run `meshChat --mock` for a live demo without hardware.
+`RealBackend` is deliberately exercised only by tests with a fake
+interface — run `meshChat --mock` for a live demo without hardware.
