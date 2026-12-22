@@ -56,7 +56,9 @@ async def test_node_route_tags(app):
         NodeSnapshot("!d", "Direct", "DIR", last_heard=now, hops_away=0),
         NodeSnapshot("!r", "Relayed", "REL", last_heard=now, hops_away=3),
         NodeSnapshot("!m", "Mqtt", "MQT", last_heard=now, via_mqtt=True),
-        NodeSnapshot("!u", "Unknown", "UNK", last_heard=now),
+        NodeSnapshot("!u", "Unknown", "UNK", last_heard=now,
+                     public_key="a2V5"),
+        NodeSnapshot("!k", "Keyless", "KEY", last_heard=now),
     ]
     async with app.run_test() as pilot:
         await pilot.pause()
@@ -67,6 +69,7 @@ async def test_node_route_tags(app):
         assert any("Relayed" in l and "·3h" in l for l in lines)
         assert any("Mqtt" in l and "·mqtt" in l for l in lines)
         assert any("Unknown" in l and "·" not in l for l in lines)
+        assert any("Keyless" in l and "·nokey" in l for l in lines)
 
 
 async def test_send_message(app, backend):
@@ -131,7 +134,7 @@ async def test_mock_heard_packet_bumps_last_heard():
     backend = MockBackend(script=[])
     events = asyncio.Queue()
     await backend.start(events)
-    await _drain(events, 3)  # Ready, Nodes, Status
+    await _drain(events, 4)  # Ready, Channels, Nodes, Status
 
     node = next(n for n in backend._nodes if n.node_id == "!a1b2c3d4")
     node.last_heard = 0
@@ -148,7 +151,7 @@ async def test_mock_periodic_node_refresh():
     backend = MockBackend(script=[], refresh_interval=0.02)
     events = asyncio.Queue()
     await backend.start(events)
-    await _drain(events, 3)
+    await _drain(events, 4)
 
     for _ in range(2):
         while True:

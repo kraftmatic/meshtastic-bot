@@ -17,9 +17,12 @@ from collections.abc import Callable
 
 import meshtastic.tcp_interface
 from meshtastic.mesh_interface import BROADCAST_ADDR
+from meshtastic.protobuf import channel_pb2
 from pubsub import pub
 
 from .events import (
+    ChannelInfo,
+    ChannelsEvent,
     Event,
     MessageEvent,
     NodesEvent,
@@ -73,6 +76,7 @@ class RealBackend:
         text: str,
         dest: str | None = None,
         reply_to: int | None = None,
+        channel: int | None = None,
     ) -> int | None:
         if (
             self._loop is None
@@ -88,7 +92,7 @@ class RealBackend:
                     self._iface.sendText,
                     text,
                     destinationId=dest if dest else BROADCAST_ADDR,
-                    channelIndex=self._channel,
+                    channelIndex=channel if channel is not None else self._channel,
                     wantAck=True,
                     replyId=reply_to,
                 ),
@@ -134,6 +138,7 @@ class RealBackend:
         pub.subscribe(self._on_packet, "meshtastic.receive")
         my_num = iface.myInfo.my_node_num
         self._emit(ReadyEvent(f"!{my_num:08x}", "me"))
+        self._push_channels(iface)
         self._push_nodes()
         self._emit(StatusEvent(f"connected to {self._host}:{self._port}"))
         self._refresh_task = asyncio.create_task(self._refresh_loop())
@@ -181,8 +186,6 @@ class RealBackend:
         decoded = packet.get("decoded", {})
         portnum = decoded.get("portnum")
         if portnum == "TEXT_MESSAGE_APP":
-            if packet.get("channel", 0) != self._channel:
-                return
             sender = packet.get("fromId") or f"!{packet.get('from', 0):08x}"
             text = decoded.get("text", "")
             to_id = packet.get("toId")
@@ -195,6 +198,7 @@ class RealBackend:
                         packet_id=packet.get("id"),
                         reply_id=decoded.get("replyId"),
                         dest=to_id if to_id and to_id != BROADCAST_ADDR else None,
+                        channel=packet.get("channel", self._channel),
                     )
                 )
         elif portnum == "NODEINFO_APP":
@@ -207,6 +211,22 @@ class RealBackend:
             self._emit(
                 StatusEvent("ack" if reason in (None, "NONE") else f"nak: {reason}")
             )
+
+    def _push_channels(self, iface) -> None:
+        """Enumerate the radio's channel slots once at attach."""
+        local_node = getattr(iface, "localNode", None)
+        channels = getattr(local_node, "channels", None) or []
+        infos = []
+        for i, ch in enumerate(channels):
+            role = channel_pb2.Channel.Role.Name(getattr(ch, "role", 0))
+            if role == "DISABLED":
+                continue
+            name = getattr(ch.settings, "name", "") or f"ch{i}"
+            infos.append(
+                ChannelInfo(index=i, name=name, primary=role == "PRIMARY")
+            )
+        if infos:
+            self._emit(ChannelsEvent(infos))
 
     def _push_nodes(self) -> None:
         assert self._iface is not None
@@ -221,6 +241,7 @@ class RealBackend:
                     last_heard=node.get("lastHeard", 0),
                     hops_away=node.get("hopsAway"),
                     via_mqtt=bool(node.get("viaMqtt", False)),
+                    public_key=user.get("publicKey") or None,
                 )
             )
         self._emit(NodesEvent(nodes))

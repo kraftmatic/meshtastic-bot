@@ -41,14 +41,20 @@ primary), `--mock`, `--no-bot`.
   message #longfast                     bot:on   receiving...
 ```
 
-- **Tabs** — the channel lives in `#longfast`; each DM conversation gets
-  its own tab. Tabs with unseen messages show a `•` badge.
+- **Tabs** — one per conversation: the primary channel (`#longfast`),
+  each secondary channel configured on your radio, and each DM. Tabs
+  with unseen messages show a `•` badge.
 - **Sidebar** — known nodes sorted by last heard, each tagged with how
   it was heard: `·direct` (0 hops), `·Nh` (N-hop relay), or `·mqtt`.
+  Nodes with no public key get a `·nokey` tag — encrypted DMs can't
+  reach them (see `/nodeinfo`).
 - **Compose** — text goes to the active tab: channel, or the DM peer
   when a DM tab is selected. The `bot:on`/`bot:off` indicator next to
   the status field shows whether the bot is answering commands (green
   `bot:on`, red `bot:off`).
+- **Delivery status** — every message you send gets a dim `·…`/`·✓`/`·✗`
+  suffix: pending, acked, or failed. The marker lives on the message
+  itself, so each tab shows the status of its own last send.
 
 ### Mouse interactions
 
@@ -56,6 +62,8 @@ primary), `--mock`, `--no-bot`.
   status bar shows the target, and your next message is sent as a
   threaded reply (real mesh `replyId` — other clients see the thread
   too). `Esc` cancels; right-clicking it again toggles off.
+- **Right-click a sender's name** in the chat pane → opens (or switches
+  to) their DM tab — same as right-clicking them in the sidebar.
 - **Right-click a sidebar node** → opens (or switches to) that node's
   DM tab. While it's active everything you send goes to that node, the
   placeholder reads `dm → Name`, and the node stays highlighted. `Esc`
@@ -71,27 +79,42 @@ DMs get their own tab — open one by right-clicking a node or with
 stealing focus and render as `Name→you`. `Esc` returns to the channel
 tab (history is kept), `Ctrl+T` closes the DM tab.
 
+### Secondary channels
+
+Every channel slot configured on your radio (secondary channels added
+via the Meshtastic app or CLI) gets its own `#name` tab, discovered
+automatically at connect. Messages arriving on a secondary channel land
+in its tab; while that tab is active, what you type is sent on that
+channel (`channelIndex`), and the bot answers commands it hears there
+on the same channel. `Ctrl+T` closes a channel tab; `Esc` returns to
+the primary.
+
 ### In-app commands
 
 | Command | Action |
 |---|---|
 | `/msg <node> <text>` | send a DM; `<node>` is an id, long name, or short name |
 | `/reply <n\|user> <text>` | threaded reply — `n` counts back from the latest message, or `user` replies to their most recent |
+| `/nodeinfo <node>` | inspect a node: id, route (`direct`/`Nh`/`mqtt`), last-heard age, and public key — keyless nodes can't receive encrypted DMs |
 | `/bot [on\|off]` | toggle or query the bot |
 | `/help` | open a modal listing all bot and app commands (`Esc`/`q` closes) |
 | `/quit` | exit |
 
-Keybindings: `Ctrl+Q` quit · `Ctrl+B` toggle bot · `Ctrl+T` close DM
-tab · `Esc` cancel reply / leave DM tab. The `bot:on`/`bot:off` pill
-next to the status field shows whether the bot is answering commands
-(green/red).
+Keybindings: `Ctrl+Q` quit · `Ctrl+B` toggle bot · `Ctrl+T` close the
+current DM/channel tab · `Esc` cancel reply / return to the primary
+tab. The `bot:on`/`bot:off` pill next to the status field shows
+whether the bot is answering commands (green/red).
 
 ### History
 
 Every message (yours, channel, DMs, bot replies, system notes) is
 appended to `~/.local/state/meshchat/history.log` (honors
 `XDG_STATE_HOME`), and the last N lines are replayed on startup —
-configure under `[chat]` in the config file.
+configure under `[chat]` in the config file. DM lines replay into their
+own tabs (recreated automatically once the peer's node id is known;
+until then they park in the channel view), and right-clicking a name on
+a replayed line opens a DM with them — the id is resolved lazily, so it
+works even before the node list loads.
 
 ## The bot
 

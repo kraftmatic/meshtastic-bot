@@ -86,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     app = ChatApp(
         backend,
         channel_name=channel_name,
+        channel_index=channel,
         bot=bot,
         history_path=history_path,
         history_replay=history_replay,

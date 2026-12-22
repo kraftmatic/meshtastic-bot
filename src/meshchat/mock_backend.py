@@ -9,6 +9,8 @@ import random
 import time
 
 from .events import (
+    ChannelInfo,
+    ChannelsEvent,
     Event,
     MessageEvent,
     NodesEvent,
@@ -21,10 +23,13 @@ MY_ID = "!deadc0de"
 MY_NAME = "MockMe"
 
 MOCK_NODES = [
-    NodeSnapshot("!a1b2c3d4", "BaseStation", "BASE", hops_away=0),
-    NodeSnapshot("!5e6f7a8b", "Hilltop Relay", "HILL", hops_away=1),
+    NodeSnapshot("!a1b2c3d4", "BaseStation", "BASE", hops_away=0,
+                 public_key="bW9ja2tleTEyMzQ1"),
+    NodeSnapshot("!5e6f7a8b", "Hilltop Relay", "HILL", hops_away=1,
+                 public_key="bW9ja2tleTU2Nzg5"),
     NodeSnapshot("!9c0d1e2f", "PocketNode", "POCK", hops_away=2),
-    NodeSnapshot("!33445566", "Rover", "ROVR", via_mqtt=True),
+    NodeSnapshot("!33445566", "Rover", "ROVR", via_mqtt=True,
+                 public_key="bW9ja2tleWJjZGVm"),
 ]
 
 DEFAULT_SCRIPT: list[tuple[float, str, str]] = [
@@ -66,10 +71,19 @@ class MockBackend:
         self.sent: list[str] = []
         self.dests: list[str | None] = []
         self.reply_tos: list[int | None] = []
+        self.channels_sent: list[int | None] = []
 
     async def start(self, events: asyncio.Queue[Event]) -> None:
         self._events = events
         await events.put(ReadyEvent(MY_ID, MY_NAME))
+        await events.put(
+            ChannelsEvent(
+                [
+                    ChannelInfo(0, "longfast", primary=True),
+                    ChannelInfo(1, "altnet"),
+                ]
+            )
+        )
         await events.put(NodesEvent(list(self._nodes)))
         await events.put(StatusEvent("connected (mock)"))
         self._tasks.append(asyncio.create_task(self._run_script()))
@@ -80,11 +94,13 @@ class MockBackend:
         text: str,
         dest: str | None = None,
         reply_to: int | None = None,
+        channel: int | None = None,
     ) -> int | None:
         assert self._events is not None
         self.sent.append(text)
         self.dests.append(dest)
         self.reply_tos.append(reply_to)
+        self.channels_sent.append(channel)
         packet_id = self._alloc_id()
         kind = f"dm {dest}" if dest else "ack"
         await self._events.put(StatusEvent(f"{kind} [{len(text)} chars]"))
@@ -108,6 +124,7 @@ class MockBackend:
         packet_id: int | None = None,
         reply_id: int | None = None,
         dest: str | None = None,
+        channel: int = 0,
     ) -> int:
         """Push an incoming message; safe to call from tests.
         Returns the packet id assigned to the injected message."""
@@ -123,6 +140,7 @@ class MockBackend:
                 packet_id=packet_id,
                 reply_id=reply_id,
                 dest=dest,
+                channel=channel,
             )
         )
         return packet_id

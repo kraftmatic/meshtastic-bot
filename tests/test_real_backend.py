@@ -270,3 +270,62 @@ async def test_periodic_node_refresh():
     await next_event(events, NodesEvent)
     await next_event(events, NodesEvent)
     await backend.stop()
+
+
+async def test_channels_event_enumerates_slots():
+    from meshchat.events import ChannelsEvent
+
+    iface = FakeIface()
+    iface.localNode = SimpleNamespace(
+        channels=[
+            SimpleNamespace(role=1, settings=SimpleNamespace(name="")),
+            SimpleNamespace(role=2, settings=SimpleNamespace(name="altnet")),
+            SimpleNamespace(role=0, settings=SimpleNamespace(name="")),
+            SimpleNamespace(role=2, settings=SimpleNamespace(name="")),
+        ]
+    )
+    backend = make_backend([iface])
+    events = asyncio.Queue()
+    await backend.start(events)
+
+    ev = await next_event(events, ChannelsEvent)
+    assert [(c.index, c.name, c.primary) for c in ev.channels] == [
+        (0, "ch0", True),
+        (1, "altnet", False),
+        (3, "ch3", False),
+    ]  # slot 2 (DISABLED) skipped
+    await backend.stop()
+
+
+async def test_send_passes_channel_index():
+    iface = FakeIface()
+    backend = make_backend([iface])
+    events = asyncio.Queue()
+    await backend.start(events)
+    await next_status(events)
+
+    await backend.send("alt msg", channel=1)
+    await asyncio.sleep(0.05)
+    assert iface.sent[0][1]["channelIndex"] == 1
+    await backend.stop()
+
+
+async def test_secondary_channel_packet_not_dropped():
+    iface = FakeIface()
+    backend = make_backend([iface])
+    events = asyncio.Queue()
+    await backend.start(events)
+    await next_status(events)
+
+    backend._on_packet(
+        {
+            "id": 9,
+            "decoded": {"portnum": "TEXT_MESSAGE_APP", "text": "alt hi"},
+            "fromId": "!a1b2c3d4",
+            "channel": 1,
+        },
+        None,
+    )
+    msg = await next_event(events, MessageEvent)
+    assert msg.text == "alt hi" and msg.channel == 1
+    await backend.stop()

@@ -18,10 +18,12 @@ class Backend(Protocol):
         text: str,
         dest: str | None = None,
         reply_to: int | None = None,
+        channel: int | None = None,
     ) -> int | None:
         """Send a text message. dest=None broadcasts to the channel;
         a node id sends a direct message. reply_to marks this as a reply
-        to the given mesh packet id. Returns the sent packet's id."""
+        to the given mesh packet id. channel overrides the channel slot
+        (None = the backend's primary). Returns the sent packet's id."""
         ...
 
     async def stop(self) -> None:

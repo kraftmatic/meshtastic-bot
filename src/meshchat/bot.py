@@ -133,6 +133,7 @@ class ChatContext:
     args: str = ""
     nodes: list[NodeSnapshot] = field(default_factory=list)
     packet_id: int | None = None
+    channel: int | None = None  # channel slot the command arrived on
     now: datetime = field(default_factory=datetime.now)
 
     @property
@@ -254,7 +255,9 @@ class BotEngine:
 
     def wire(
         self,
-        send: Callable[[str, str | None, int | None], Awaitable[None]],
+        send: Callable[
+            [str, str | None, int | None, int | None], Awaitable[None]
+        ],
         notify: Callable[[str], None] | None = None,
     ) -> None:
         self._send = send
@@ -292,18 +295,20 @@ class BotEngine:
         nodes: list[NodeSnapshot] | None = None,
         packet_id: int | None = None,
         dm: bool = False,
+        channel: int = 0,
     ) -> None:
         """Track the sender and answer if the message is a command."""
         if self._send is None or sender_id == self.my_id:
             return
         self._record_seen(sender_id, nodes)
-        self._maybe_reply(sender_id, text, nodes or [], packet_id, dm)
+        self._maybe_reply(sender_id, text, nodes or [], packet_id, dm, channel)
 
     def local_command(
         self,
         text: str,
         nodes: list[NodeSnapshot] | None = None,
         packet_id: int | None = None,
+        channel: int | None = None,
     ) -> None:
         """Answer a slash command typed by the meshChat operator.
 
@@ -313,7 +318,7 @@ class BotEngine:
         if self._send is None:
             return
         self._maybe_reply(
-            self.my_id or "me", text, nodes or [], packet_id
+            self.my_id or "me", text, nodes or [], packet_id, False, channel
         )
 
     def _record_seen(
@@ -335,6 +340,7 @@ class BotEngine:
         nodes: list[NodeSnapshot],
         packet_id: int | None = None,
         dm: bool = False,
+        channel: int | None = None,
     ) -> None:
         if not self.enabled:
             return
@@ -358,6 +364,7 @@ class BotEngine:
             args=args.strip(),
             nodes=nodes,
             packet_id=packet_id,
+            channel=channel,
         )
         if callable(responder):
             reply = responder(ctx)
@@ -378,7 +385,7 @@ class BotEngine:
         body = str(reply).replace("{name}", ctx.sender_name)
         # commands that arrived by DM get DM answers; so do dm-flagged replies
         dest = sender_id if (dm or reply_dm) else None
-        self._schedule(body, dest=dest, reply_to=packet_id)
+        self._schedule(body, dest=dest, reply_to=packet_id, channel=channel)
 
     # --- command responders ---
 
@@ -538,9 +545,12 @@ class BotEngine:
         reply: str,
         dest: str | None = None,
         reply_to: int | None = None,
+        channel: int | None = None,
     ) -> None:
         assert self._send is not None
-        task = asyncio.create_task(self._delayed_send(reply, dest, reply_to))
+        task = asyncio.create_task(
+            self._delayed_send(reply, dest, reply_to, channel)
+        )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -557,17 +567,20 @@ class BotEngine:
         if not text:
             self._note(f"llm failed ({self.llm.last_error}) — fallback sent")
             text = "sorry, my ai brain isn't responding"
-        await self._send(self._format(text), None, ctx.packet_id)
+        await self._send(
+            self._format(text), None, ctx.packet_id, ctx.channel
+        )
 
     async def _delayed_send(
         self,
         reply: str,
         dest: str | None = None,
         reply_to: int | None = None,
+        channel: int | None = None,
     ) -> None:
         assert self._send is not None
         await asyncio.sleep(random.uniform(*self._reply_delay))
-        await self._send(self._format(reply), dest, reply_to)
+        await self._send(self._format(reply), dest, reply_to, channel)
 
     def _format(self, text: str) -> str:
         return f"{self.tag} {text}" if self.tag else text

@@ -17,11 +17,13 @@ class FakeSend:
         self.sent = []
         self.dests = []
         self.reply_tos = []
+        self.channels = []
 
-    async def __call__(self, text, dest=None, reply_to=None):
+    async def __call__(self, text, dest=None, reply_to=None, channel=None):
         self.sent.append(text)
         self.dests.append(dest)
         self.reply_tos.append(reply_to)
+        self.channels.append(channel)
 
 
 class FakeLLM:
@@ -1156,3 +1158,336 @@ async def test_multiple_dm_tabs():
         await pilot.press("enter")
         await pilot.pause()
         assert backend.dests == ["!33445566"]
+
+
+async def test_right_click_on_sender_name_opens_dm_tab():
+    from textual.widgets import TabbedContent
+
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        backend.inject_message("!a1b2c3d4", "hi there")
+        await pilot.pause()
+        line = next(
+            w
+            for w in app.query(ChatLine)
+            if w.sender_id == "!a1b2c3d4"
+        )
+        # "BaseStation" occupies columns 6..17 — click inside it
+        line.on_click(Click(line, 8, 0, 0, 0, 3, False, False, False))
+        await pilot.pause()
+        await pilot.pause()
+        assert app._dm_target == "!a1b2c3d4"
+        assert (
+            app.query_one(TabbedContent).active_pane.id == "dm-a1b2c3d4"
+        )
+        assert app._reply_target is None
+
+
+async def test_right_click_off_name_arms_reply_not_dm():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        backend.inject_message("!a1b2c3d4", "hi there")
+        await pilot.pause()
+        line = next(
+            w
+            for w in app.query(ChatLine)
+            if w.sender_id == "!a1b2c3d4"
+        )
+        # click past the end of the name — on the message text
+        line.on_click(Click(line, 40, 0, 0, 0, 3, False, False, False))
+        await pilot.pause()
+        assert app._reply_target is line
+        assert app._dm_target is None
+
+
+# --- per-message send status -----------------------------------------------
+
+
+async def test_own_message_gets_ack_marker():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one("#input", Input).value = "hello"
+        await pilot.press("enter")
+        await pilot.pause()
+        line = next(
+            w for w in app.query(ChatLine) if w.sender_id == app.my_id
+        )
+        assert line.status == "✓"
+        assert "·✓" in str(line.render())
+
+
+async def test_dm_send_status_marks_line_in_dm_pane():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await _open_dm_tab(app, pilot)
+        app.query_one("#input", Input).value = "hey"
+        await pilot.press("enter")
+        await pilot.pause()
+        dm_scroll = app._scrolls["dm-a1b2c3d4"]
+        line = next(
+            w for w in dm_scroll.children if w.sender_id == app.my_id
+        )
+        assert line.status == "✓"
+
+
+async def test_failed_send_marks_line():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+
+    async def failing_send(text, dest=None, reply_to=None, channel=None):
+        return None
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        backend.send = failing_send
+        app.query_one("#input", Input).value = "won't make it"
+        await pilot.press("enter")
+        await pilot.pause()
+        line = next(
+            w for w in app.query(ChatLine) if w.sender_id == app.my_id
+        )
+        assert line.status == "✗"
+
+
+# --- history replay ---------------------------------------------------------
+
+
+HIST = (
+    "2026-12-11 14:14 <BaseStation> hello channel\n"
+    "2026-12-11 14:15 <you→BaseStation> hi back\n"
+    "2026-12-11 14:16 <BaseStation→you> psst\n"
+    "2026-12-11 14:17 -- bot enabled\n"
+)
+
+
+async def test_history_dms_replay_into_dm_tab(tmp_path):
+    hist = tmp_path / "history.log"
+    hist.write_text(HIST)
+    backend = MockBackend(script=[])
+    app = ChatApp(backend, history_path=hist)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        # NodesEvent resolved "BaseStation" → DM pane created and filled
+        assert "dm-a1b2c3d4" in app._dm_peers
+        dm_texts = [
+            str(w.render()) for w in app._scrolls["dm-a1b2c3d4"].children
+        ]
+        assert any("hi back" in t for t in dm_texts)
+        assert any("psst" in t for t in dm_texts)
+        main_texts = [
+            str(w.render()) for w in app._scrolls["tab-main"].children
+        ]
+        assert any("hello channel" in t for t in main_texts)
+        assert not any("psst" in t for t in main_texts)
+
+
+async def test_history_dm_unresolved_peer_stays_in_main(tmp_path):
+    hist = tmp_path / "history.log"
+    hist.write_text("2026-12-11 14:15 <Ghost→you> ooo\n")
+    backend = MockBackend(script=[])
+    app = ChatApp(backend, history_path=hist)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        main_texts = [
+            str(w.render()) for w in app._scrolls["tab-main"].children
+        ]
+        assert any("ooo" in t for t in main_texts)
+        assert "dm-Ghost" not in app._dm_peers
+
+
+async def test_right_click_historic_name_opens_dm(tmp_path):
+    hist = tmp_path / "history.log"
+    hist.write_text(HIST)
+    backend = MockBackend(script=[])
+    app = ChatApp(backend, history_path=hist)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.pause()
+        line = next(
+            w
+            for w in app.query(ChatLine)
+            if w.historic and "hello channel" in str(w.render())
+        )
+        # "<BaseStation>" starts at column 17 — click inside it
+        line.on_click(Click(line, 20, 0, 0, 0, 3, False, False, False))
+        await pilot.pause()
+        await pilot.pause()
+        assert app._dm_target == "!a1b2c3d4"
+
+
+# --- node info / reachability ------------------------------------------------
+
+
+async def test_nodeinfo_shows_key_and_route():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one("#input", Input).value = "/nodeinfo BaseStation"
+        await pilot.press("enter")
+        await pilot.pause()
+        sys_lines = [l for l in app.history if "-- nodeinfo" in l]
+        assert any("!a1b2c3d4" in l for l in sys_lines)
+        assert any("public_key=bW9ja2tleTEyMzQ1" in l for l in app.history)
+        assert any("route=direct" in l for l in app.history)
+
+
+async def test_nodeinfo_keyless_node_warns():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one("#input", Input).value = "/nodeinfo PocketNode"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("public_key=none" in l for l in app.history)
+        assert any("can't receive encrypted DMs" in l for l in app.history)
+
+
+async def test_nodeinfo_mqtt_node_hints():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one("#input", Input).value = "/nodeinfo Rover"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("heard via mqtt" in l for l in app.history)
+
+
+async def test_nodeinfo_unknown_node():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one("#input", Input).value = "/nodeinfo Nobody"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any("no node info" in l for l in app.history)
+
+
+async def test_keyless_node_shows_nokey_tag():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        line = next(
+            w for w in app.query(NodeLine) if w.node_id == "!9c0d1e2f"
+        )
+        assert "·nokey" in str(line.render())
+
+
+async def test_open_dm_to_keyless_node_warns():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await _open_dm_tab(app, pilot, "!9c0d1e2f")
+        assert any("no public key" in l for l in app.history)
+
+
+async def test_open_dm_to_mqtt_node_warns():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await _open_dm_tab(app, pilot, "!33445566")
+        assert any("only heard via mqtt" in l for l in app.history)
+
+
+# --- secondary channels ---
+
+
+async def test_channels_event_creates_secondary_tab():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert "chan-1" in app._chan_panes.values()
+        assert app._chan_indexes["chan-1"] == 1
+        assert app._tab_labels["chan-1"] == "#altnet"
+
+
+async def test_secondary_channel_message_routes_to_tab():
+    from textual.widgets import TabbedContent
+
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        backend.inject_message("!a1b2c3d4", "alt chatter", channel=1)
+        await pilot.pause()
+        scroll = app._scrolls["chan-1"]
+        assert any("alt chatter" in str(w.render()) for w in scroll.children)
+        # doesn't steal focus but marks the tab unread
+        assert app.query_one(TabbedContent).active_pane.id == "tab-main"
+        assert "chan-1" in app._unread
+
+
+async def test_send_on_channel_tab_uses_channel_index():
+    from textual.widgets import TabbedContent
+
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one(TabbedContent).active = "chan-1"
+        await pilot.pause()
+        app.query_one("#input", Input).value = "hello altnet"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert backend.channels_sent[-1] == 1
+        scroll = app._scrolls["chan-1"]
+        assert any("hello altnet" in str(w.render()) for w in scroll.children)
+
+
+async def test_bot_replies_on_the_channel_it_heard():
+    backend = MockBackend(script=[])
+    bot = BotEngine({"enabled": True}, reply_delay=(0, 0.001))
+    app = ChatApp(backend, bot=bot)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        backend.inject_message("!a1b2c3d4", "/ping", channel=1)
+        await pilot.pause(0.1)
+        assert backend.channels_sent[-1] == 1
+        scroll = app._scrolls["chan-1"]
+        assert any("[bot] pong" in str(w.render()) for w in scroll.children)
+
+
+async def test_ctrl_t_closes_channel_tab():
+    from textual.widgets import TabbedContent
+
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one(TabbedContent).active = "chan-1"
+        await pilot.pause()
+        await pilot.press("ctrl+t")
+        await pilot.pause()
+        assert "chan-1" not in app._chan_panes.values()
+        assert app.query_one(TabbedContent).active_pane.id == "tab-main"
+
+
+async def test_esc_from_channel_tab_returns_to_main():
+    from textual.widgets import TabbedContent
+
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.query_one(TabbedContent).active = "chan-1"
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.query_one(TabbedContent).active_pane.id == "tab-main"
