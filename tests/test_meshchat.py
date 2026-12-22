@@ -50,6 +50,25 @@ async def test_nodes_sorted_newest_first(app):
         assert "Oldest" in lines[3]
 
 
+async def test_node_route_tags(app):
+    now = time.time()
+    nodes = [
+        NodeSnapshot("!d", "Direct", "DIR", last_heard=now, hops_away=0),
+        NodeSnapshot("!r", "Relayed", "REL", last_heard=now, hops_away=3),
+        NodeSnapshot("!m", "Mqtt", "MQT", last_heard=now, via_mqtt=True),
+        NodeSnapshot("!u", "Unknown", "UNK", last_heard=now),
+    ]
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.events.put_nowait(NodesEvent(nodes))
+        await pilot.pause()
+        lines = app.query_one("#sidebar", NodePanel).lines
+        assert any("Direct" in l and "·direct" in l for l in lines)
+        assert any("Relayed" in l and "·3h" in l for l in lines)
+        assert any("Mqtt" in l and "·mqtt" in l for l in lines)
+        assert any("Unknown" in l and "·" not in l for l in lines)
+
+
 async def test_send_message(app, backend):
     async with app.run_test() as pilot:
         await pilot.pause()

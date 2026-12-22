@@ -21,10 +21,10 @@ MY_ID = "!deadc0de"
 MY_NAME = "MockMe"
 
 MOCK_NODES = [
-    NodeSnapshot("!a1b2c3d4", "BaseStation", "BASE"),
-    NodeSnapshot("!5e6f7a8b", "Hilltop Relay", "HILL"),
-    NodeSnapshot("!9c0d1e2f", "PocketNode", "POCK"),
-    NodeSnapshot("!33445566", "Rover", "ROVR"),
+    NodeSnapshot("!a1b2c3d4", "BaseStation", "BASE", hops_away=0),
+    NodeSnapshot("!5e6f7a8b", "Hilltop Relay", "HILL", hops_away=1),
+    NodeSnapshot("!9c0d1e2f", "PocketNode", "POCK", hops_away=2),
+    NodeSnapshot("!33445566", "Rover", "ROVR", via_mqtt=True),
 ]
 
 DEFAULT_SCRIPT: list[tuple[float, str, str]] = [
@@ -32,6 +32,8 @@ DEFAULT_SCRIPT: list[tuple[float, str, str]] = [
     (3.0, "!5e6f7a8b", "loud and clear from the ridge"),
     (4.5, "!9c0d1e2f", "battery at 78%, solar keeping up"),
     (7.0, "!33445566", "moving to checkpoint 3"),
+    (9.0, "!a1b2c3d4", "/ping"),
+    (11.0, "!5e6f7a8b", "/lastseen"),
 ]
 
 CANNED_REPLIES = [
@@ -60,8 +62,10 @@ class MockBackend:
         self._nodes = [dataclasses.replace(n) for n in MOCK_NODES]
         self._events: asyncio.Queue[Event] | None = None
         self._tasks: list[asyncio.Task] = []
+        self._next_packet_id = 1
         self.sent: list[str] = []
         self.dests: list[str | None] = []
+        self.reply_tos: list[int | None] = []
 
     async def start(self, events: asyncio.Queue[Event]) -> None:
         self._events = events
@@ -71,26 +75,57 @@ class MockBackend:
         self._tasks.append(asyncio.create_task(self._run_script()))
         self._tasks.append(asyncio.create_task(self._refresh_loop()))
 
-    async def send(self, text: str, dest: str | None = None) -> None:
+    async def send(
+        self,
+        text: str,
+        dest: str | None = None,
+        reply_to: int | None = None,
+    ) -> int | None:
         assert self._events is not None
         self.sent.append(text)
         self.dests.append(dest)
+        self.reply_tos.append(reply_to)
+        packet_id = self._alloc_id()
         kind = f"dm {dest}" if dest else "ack"
         await self._events.put(StatusEvent(f"{kind} [{len(text)} chars]"))
         if self._replies and random.random() < 0.6:
             self._tasks.append(asyncio.create_task(self._reply()))
+        return packet_id
+
+    def _alloc_id(self) -> int:
+        packet_id = self._next_packet_id
+        self._next_packet_id += 1
+        return packet_id
 
     async def stop(self) -> None:
         for task in self._tasks:
             task.cancel()
 
-    def inject_message(self, sender_id: str, text: str) -> None:
-        """Push an incoming message; safe to call from tests."""
+    def inject_message(
+        self,
+        sender_id: str,
+        text: str,
+        packet_id: int | None = None,
+        reply_id: int | None = None,
+        dest: str | None = None,
+    ) -> int:
+        """Push an incoming message; safe to call from tests.
+        Returns the packet id assigned to the injected message."""
         assert self._events is not None
         self._heard(sender_id)
+        if packet_id is None:
+            packet_id = self._alloc_id()
         self._events.put_nowait(
-            MessageEvent(sender_id=sender_id, text=text, timestamp=time.time())
+            MessageEvent(
+                sender_id=sender_id,
+                text=text,
+                timestamp=time.time(),
+                packet_id=packet_id,
+                reply_id=reply_id,
+                dest=dest,
+            )
         )
+        return packet_id
 
     def _heard(self, node_id: str) -> None:
         """Mirror the radio: any heard packet bumps the node's lastHeard."""

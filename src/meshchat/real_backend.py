@@ -68,14 +68,19 @@ class RealBackend:
         self._stopped = False
         self._supervisor = asyncio.create_task(self._supervise())
 
-    async def send(self, text: str, dest: str | None = None) -> None:
+    async def send(
+        self,
+        text: str,
+        dest: str | None = None,
+        reply_to: int | None = None,
+    ) -> int | None:
         if (
             self._loop is None
             or self._iface is None
             or self._reader_dead(self._iface)
         ):
             self._emit(StatusEvent("not connected — message not sent"))
-            return
+            return None
         try:
             sent = await self._loop.run_in_executor(
                 None,
@@ -85,12 +90,14 @@ class RealBackend:
                     destinationId=dest if dest else BROADCAST_ADDR,
                     channelIndex=self._channel,
                     wantAck=True,
+                    replyId=reply_to,
                 ),
             )
         except Exception as exc:
             self._emit(StatusEvent(f"send failed: {exc}"))
-            return
+            return None
         self._pending_ack_id = sent.id
+        return sent.id
 
     async def stop(self) -> None:
         self._stopped = True
@@ -178,9 +185,17 @@ class RealBackend:
                 return
             sender = packet.get("fromId") or f"!{packet.get('from', 0):08x}"
             text = decoded.get("text", "")
+            to_id = packet.get("toId")
             if text:
                 self._emit(
-                    MessageEvent(sender_id=sender, text=text, timestamp=time.time())
+                    MessageEvent(
+                        sender_id=sender,
+                        text=text,
+                        timestamp=time.time(),
+                        packet_id=packet.get("id"),
+                        reply_id=decoded.get("replyId"),
+                        dest=to_id if to_id and to_id != BROADCAST_ADDR else None,
+                    )
                 )
         elif portnum == "NODEINFO_APP":
             self._push_nodes()
@@ -204,6 +219,8 @@ class RealBackend:
                     long_name=user.get("longName", node_id),
                     short_name=user.get("shortName", "?"),
                     last_heard=node.get("lastHeard", 0),
+                    hops_away=node.get("hopsAway"),
+                    via_mqtt=bool(node.get("viaMqtt", False)),
                 )
             )
         self._emit(NodesEvent(nodes))

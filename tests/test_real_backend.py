@@ -35,13 +35,24 @@ class FakeIface:
                     "shortName": "NA",
                 },
                 "lastHeard": 0,
-            }
+                "hopsAway": 2,
+            },
+            "!bbbb2222": {
+                "user": {
+                    "id": "!bbbb2222",
+                    "longName": "Node B",
+                    "shortName": "NB",
+                },
+                "lastHeard": 0,
+                "hopsAway": 0,
+                "viaMqtt": True,
+            },
         }
         self.sent = []
         self.closed = False
 
     def sendText(self, text, **kwargs):
-        self.sent.append(text)
+        self.sent.append((text, kwargs))
         return SimpleNamespace(id=len(self.sent))
 
     def close(self):
@@ -88,12 +99,14 @@ async def test_connects_and_sends():
     assert ready.my_id == "!1234abcd"
     nodes = await next_event(events, NodesEvent)
     assert nodes.nodes[0].long_name == "Node A"
+    assert nodes.nodes[0].hops_away == 2
+    assert nodes.nodes[1].via_mqtt
     status = await next_status(events)
     assert "connected" in status.text
 
     await backend.send("hello")
     await asyncio.sleep(0.05)
-    assert iface.sent == ["hello"]
+    assert iface.sent[0][0] == "hello"
     await backend.stop()
     assert iface.closed
 
@@ -116,7 +129,46 @@ async def test_reconnects_after_drop():
 
     await backend.send("on new conn")
     await asyncio.sleep(0.05)
-    assert second.sent == ["on new conn"]
+    assert second.sent[0][0] == "on new conn"
+    await backend.stop()
+
+
+async def test_send_passes_reply_id():
+    iface = FakeIface()
+    backend = make_backend([iface])
+    events = asyncio.Queue()
+    await backend.start(events)
+    await next_status(events)
+
+    await backend.send("re hi", reply_to=77)
+    await asyncio.sleep(0.05)
+    assert iface.sent[0][0] == "re hi"
+    assert iface.sent[0][1]["replyId"] == 77
+    await backend.stop()
+
+
+async def test_incoming_packet_carries_reply_ids():
+    iface = FakeIface()
+    backend = make_backend([iface])
+    events = asyncio.Queue()
+    await backend.start(events)
+    await next_status(events)
+
+    backend._on_packet(
+        {
+            "id": 42,
+            "decoded": {
+                "portnum": "TEXT_MESSAGE_APP",
+                "text": "re hi",
+                "replyId": 7,
+            },
+            "fromId": "!a1b2c3d4",
+            "channel": 0,
+        },
+        None,
+    )
+    msg = await next_event(events, MessageEvent)
+    assert msg.packet_id == 42 and msg.reply_id == 7
     await backend.stop()
 
 

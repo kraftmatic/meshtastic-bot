@@ -15,29 +15,29 @@ channel = 0
 # file = "~/.local/state/meshchat/history.log"
 lines = 200          # lines replayed on startup
 
-# Bot automation (toggle at runtime with /bot on|off or Ctrl+B).
+# Slash-command bot (toggle at runtime with /bot on|off or Ctrl+B).
+# The bot never posts on its own — it only answers /command messages.
+# It's enabled by default; set enabled = false or pass --no-bot to opt out.
 [bot]
-enabled = false
+enabled = true
 tag = "[bot]"
-interval_seconds = 1800        # quiet-channel check-in cadence
-jitter_seconds = 300
-reply_chance = 0.25            # chance of ambient reply to undirected chatter
-cooldown_seconds = 60          # per-sender reply cooldown
-directed_cooldown_seconds = 20 # cooldown when addressed by name
-global_gap_seconds = 10        # minimum gap between any two bot sends
-ai_idle_seconds = 300          # AI mode auto-disables after this idle time
-address_names = ["bot", "meshbot"]
+cooldown_seconds = 5           # per-sender command cooldown
+global_gap_seconds = 2         # minimum gap between any two bot sends
+
+# Custom slash commands: match = "foo" answers /foo (overrides a built-in
+# of the same name). reply may be a string or a list of strings.
+[[bot.triggers]]
+match = "weather"
+reply = "sunny with a chance of packets"
 
 [[bot.triggers]]
-match = "ping"
-reply = "pong"
+match = "rules"
+reply = ["be kind", "keep it short", "no spamming the mesh"]
 
-[[bot.triggers]]
-match = "test"
-reply = ["loud and clear", "reading you fine"]
-
-# LLM replies via Groq or any OpenAI-compatible endpoint.
-# api_key may be omitted if GROQ_API_KEY is set in the environment.
+# LLM replies for /ask and /fact via Groq or any OpenAI-compatible
+# endpoint. api_key may be omitted if GROQ_API_KEY is set in the
+# environment. AI replies are enabled by default once [bot.llm] is
+# configured; set enabled = false to disable them.
 # [bot.llm]
 # provider = "groq"
 # enabled = true

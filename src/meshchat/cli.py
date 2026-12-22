@@ -28,7 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--bot",
         action="store_true",
-        help="start with bot automation enabled (toggle anytime with /bot)",
+        help="accepted for compatibility; the bot is on by default",
+    )
+    parser.add_argument(
+        "--no-bot",
+        action="store_true",
+        help="disable the slash-command bot entirely",
     )
     parser.add_argument("--host", help="radio hostname/IP")
     parser.add_argument("--port", type=int, help="radio TCP port")
@@ -68,10 +73,15 @@ def main(argv: list[str] | None = None) -> int:
     ).expanduser()
     history_replay = int(chat_cfg.get("lines", 200))
 
-    # last-traffic timestamp persists next to history.log across restarts
-    bot = BotEngine(cfg.get("bot"), state_path=history_path.parent / "bot_state.json")
-    if args.bot:
-        bot.enabled = True
+    # seen times, names, and hug counts persist next to history.log;
+    # the bot is on by default (bot.enabled=false or --no-bot opt out)
+    bot = (
+        None
+        if args.no_bot
+        else BotEngine(
+            cfg.get("bot"), state_path=history_path.parent / "bot_state.json"
+        )
+    )
 
     app = ChatApp(
         backend,

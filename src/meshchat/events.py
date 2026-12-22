@@ -20,6 +20,8 @@ class NodeSnapshot:
     long_name: str
     short_name: str
     last_heard: float = field(default_factory=time.time)
+    hops_away: int | None = None
+    via_mqtt: bool = False
 
 
 @dataclass
@@ -36,6 +38,9 @@ class MessageEvent:
     sender_id: str
     text: str
     timestamp: float = field(default_factory=time.time)
+    packet_id: int | None = None   # mesh packet id, for reply-to references
+    reply_id: int | None = None    # packet id this message replies to, if any
+    dest: str | None = None        # DM addressee; None means channel broadcast
 
 
 @dataclass

@@ -13,9 +13,15 @@ class Backend(Protocol):
         """Connect and begin pushing events onto the queue."""
         ...
 
-    async def send(self, text: str, dest: str | None = None) -> None:
+    async def send(
+        self,
+        text: str,
+        dest: str | None = None,
+        reply_to: int | None = None,
+    ) -> int | None:
         """Send a text message. dest=None broadcasts to the channel;
-        a node id sends a direct message."""
+        a node id sends a direct message. reply_to marks this as a reply
+        to the given mesh packet id. Returns the sent packet's id."""
         ...
 
     async def stop(self) -> None:
