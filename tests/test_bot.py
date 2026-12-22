@@ -666,33 +666,28 @@ async def test_channel_traffic_feeds_lastseen():
         assert bot._seen["!a1b2c3d4"]["name"] == "BaseStation"
 
 
-async def test_ctrl_g_toggles_ai():
+async def test_botstate_indicator_shows_and_follows_toggle():
     backend = MockBackend(script=[])
-    bot = BotEngine({"enabled": True}, llm=FakeLLM())
-    app = ChatApp(backend, bot=bot)
-    assert bot.ai_enabled  # on by default once an llm is configured
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("ctrl+g")
-        await pilot.pause()
-        assert not bot.ai_enabled
-        assert any("ai disabled" in l for l in app.history)
-        await pilot.press("ctrl+g")
-        await pilot.pause()
-        assert bot.ai_enabled
-        assert any("ai enabled" in l for l in app.history)
-
-
-async def test_ctrl_g_without_llm():
-    backend = MockBackend(script=[])
-    bot = BotEngine({"enabled": True})  # no llm configured
+    bot = BotEngine({"enabled": True})
     app = ChatApp(backend, bot=bot)
     async with app.run_test() as pilot:
         await pilot.pause()
-        await pilot.press("ctrl+g")
+        w = app.query_one("#botstate", Static)
+        assert str(w.render()) == "bot:on"
+        assert "on" in w.classes
+        await pilot.press("ctrl+b")
         await pilot.pause()
-        assert not bot.ai_enabled
-        assert any("no ai configured" in l for l in app.history)
+        assert str(w.render()) == "bot:off"
+        assert "off" in w.classes
+
+
+async def test_botstate_indicator_off_without_bot():
+    backend = MockBackend(script=[])
+    app = ChatApp(backend)  # no bot at all
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        w = app.query_one("#botstate", Static)
+        assert str(w.render()) == "bot:off"
 
 
 # --- reply-to ---

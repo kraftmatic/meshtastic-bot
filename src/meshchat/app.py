@@ -229,7 +229,6 @@ class ChatApp(App):
     BINDINGS = [
         ("ctrl+q", "quit", "quit"),
         ("ctrl+b", "toggle_bot", "/bot on|off"),
-        ("ctrl+g", "toggle_ai", "ai on|off"),
         ("ctrl+t", "close_dm", "close dm"),
         Binding("escape", "cancel_pending", show=False),
     ]
@@ -278,6 +277,16 @@ class ChatApp(App):
     }
     #input {
         width: 1fr;
+    }
+    #botstate {
+        width: 8;
+        content-align: right middle;
+    }
+    #botstate.on {
+        color: $success;
+    }
+    #botstate.off {
+        color: $error;
     }
     #status {
         width: 32;
@@ -331,6 +340,7 @@ class ChatApp(App):
             yield NodePanel(id="sidebar")
         with Horizontal(id="compose"):
             yield Input(placeholder=f"message #{self.channel_name}", id="input")
+            yield Static("", id="botstate")
             yield Static("starting...", id="status")
         yield Footer()
 
@@ -338,6 +348,7 @@ class ChatApp(App):
         self.query_one("#input", Input).focus()
         self._scrolls["tab-main"] = self.query_one("#chat", VerticalScroll)
         self._tab_labels["tab-main"] = f"#{self.channel_name}"
+        self._update_botstate()
         self._replay_history()
         self._consumer_task = asyncio.create_task(self._consume())
         try:
@@ -442,6 +453,7 @@ class ChatApp(App):
                 state = "on" if self.bot.enabled else "off"
                 ai = "on" if self.bot.ai_enabled else "off"
                 self._write_system(f"bot is {state}, ai is {ai}")
+            self._update_botstate()
         elif cmd == "/msg":
             if len(parts) < 3:
                 self._write_system("usage: /msg <node> <text>")
@@ -507,14 +519,7 @@ class ChatApp(App):
         self.bot.set_enabled(not self.bot.enabled)
         state = "enabled" if self.bot.enabled else "disabled"
         self._write_system(f"bot {state}")
-
-    async def action_toggle_ai(self) -> None:
-        if self.bot is None or self.bot.llm is None:
-            self._write_system("no ai configured")
-            return
-        self.bot.set_ai_enabled(not self.bot.ai_enabled)
-        state = "enabled" if self.bot.ai_enabled else "disabled"
-        self._write_system(f"ai {state}")
+        self._update_botstate()
 
     def _sender_name(self, node_id: str) -> str:
         node = self.nodes.get(node_id)
@@ -772,3 +777,10 @@ class ChatApp(App):
 
     def _set_status(self, text: str) -> None:
         self.query_one("#status", Static).update(text)
+
+    def _update_botstate(self) -> None:
+        on = self.bot is not None and self.bot.enabled
+        w = self.query_one("#botstate", Static)
+        w.update("bot:on" if on else "bot:off")
+        w.set_class(on, "on")
+        w.set_class(not on, "off")

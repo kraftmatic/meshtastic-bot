@@ -38,7 +38,7 @@ primary), `--mock`, `--no-bot`.
 │ 12:36 <you> west ridge, 3 bars                        │ │ PocketNode ·2h  │
 │                                                       │ │ Rover ·mqtt     │
 └───────────────────────────────────────────────────────┘ └─────────────────┘
-  message #longfast                                receiving...
+  message #longfast                     bot:on   receiving...
 ```
 
 - **Tabs** — the channel lives in `#longfast`; each DM conversation gets
@@ -46,7 +46,9 @@ primary), `--mock`, `--no-bot`.
 - **Sidebar** — known nodes sorted by last heard, each tagged with how
   it was heard: `·direct` (0 hops), `·Nh` (N-hop relay), or `·mqtt`.
 - **Compose** — text goes to the active tab: channel, or the DM peer
-  when a DM tab is selected.
+  when a DM tab is selected. The `bot:on`/`bot:off` indicator next to
+  the status field shows whether the bot is answering commands (green
+  `bot:on`, red `bot:off`).
 
 ### Mouse interactions
 
@@ -79,8 +81,10 @@ tab (history is kept), `Ctrl+T` closes the DM tab.
 | `/help` | open a modal listing all bot and app commands (`Esc`/`q` closes) |
 | `/quit` | exit |
 
-Keybindings: `Ctrl+Q` quit · `Ctrl+B` toggle bot · `Ctrl+G` toggle AI ·
-`Ctrl+T` close DM tab · `Esc` cancel reply / leave DM tab.
+Keybindings: `Ctrl+Q` quit · `Ctrl+B` toggle bot · `Ctrl+T` close DM
+tab · `Esc` cancel reply / leave DM tab. The `bot:on`/`bot:off` pill
+next to the status field shows whether the bot is answering commands
+(green/red).
 
 ### History
 
@@ -132,10 +136,10 @@ built-ins; `reply` may be a string or a list (random pick). `match =
 ### AI replies
 
 `/ask` and `/fact` go through Groq or any OpenAI-compatible endpoint.
-Once `[bot.llm]` is configured, AI replies are enabled by default
-(`Ctrl+G` toggles). The API key comes from `api_key` or the
-`GROQ_API_KEY` environment variable. If the LLM call fails, the bot
-sends a canned fallback line.
+AI replies are always on once `[bot.llm]` is configured (set
+`enabled = false` there to opt out). The API key comes from `api_key`
+or the `GROQ_API_KEY` environment variable. If the LLM call fails, the
+bot sends a canned fallback line.
 
 ## Configuration
 
