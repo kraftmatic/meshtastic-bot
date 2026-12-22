@@ -22,6 +22,7 @@ dev = [
 [project.scripts]
 sendToMesh = "sendtomesh.cli:main"
 meshChat = "meshchat.cli:main"
+meshAdmin = "meshadmin.cli:main"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
